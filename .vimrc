@@ -8,5 +8,5 @@ set expandtab
 set mouse=n
 set hlsearch
 function! FormatJSON()
-:%!python -m json.tool
+:%!python3 -m json.tool
 endfunction

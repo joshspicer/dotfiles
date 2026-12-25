@@ -1,71 +1,64 @@
-#export PS1="%m: %B%~%b $ "
+# -- environment --
 
-# Source shared alias
-. ~/.bash_aliases
+export GPG_TTY=$TTY
+export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 
-export GPG_TTY=$(tty)
-
-
-# -- prompt --
-
-# --- Enable substitution in prompts ---
-setopt prompt_subst
-
-# --- Config ---
-GIT_INFO_EXCLUDE_SUBSTRING="electron"
-
-# --- Prompt Components ---
-short_pwd() {
-  local dir=${PWD/#$HOME/~}
-  local parts=(${(s:/:)dir})
-  local count=${#parts[@]}
-  if (( count <= 2 )); then
-    echo "$dir"
-  else
-    echo "…/${parts[-2]}/${parts[-1]}"
-  fi
+# Folder of nvm's default node, found without loading nvm (which is slow).
+nvm_default_bin() {
+  local version=default
+  while [[ -r "$NVM_DIR/alias/$version" ]]; do
+    version=$(<"$NVM_DIR/alias/$version")
+  done
+  [[ $version == (node|stable) ]] && version='*'
+  print -r -- $NVM_DIR/versions/node/v${~version#v}(|.*)/bin(NnOn[1])
 }
 
-git_branch() {
-  git rev-parse --is-inside-work-tree &>/dev/null || return
-  local branch=$(git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
-  echo " $branch"
-}
+# Folders that don't exist are skipped, and repeats are dropped.
+typeset -U path
+path=(
+  ~/.cargo/bin(N)
+  $(nvm_default_bin)
+  /opt/homebrew/bin(N)
+  ~/.yarn/bin(N)
+  ~/.config/yarn/global/node_modules/.bin(N)
+  $path
+)
+unfunction nvm_default_bin
 
-show_venv() {
-  [[ -n "$VIRTUAL_ENV" ]] && echo "(`basename \"$VIRTUAL_ENV\"`)"
-}
+# Load nvm itself the first time it's used.
+if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+  nvm() {
+    unfunction nvm
+    . "$NVM_DIR/nvm.sh"
+    [[ -s "$NVM_DIR/bash_completion" ]] && . "$NVM_DIR/bash_completion"
+    nvm "$@"
+  }
+fi
 
-exit_code_prompt() {
-  local code=$?
-  if [[ $code -ne 0 ]]; then
-    echo "%F{red}[$code]%f"
-  fi
-}
+autoload -Uz compinit && compinit
 
-# --- Helper to check if we're in an excluded path ---
-should_show_git_info() {
-  [[ "$PWD" != *"$GIT_INFO_EXCLUDE_SUBSTRING"* ]]
-}
+# -- aliases --
 
-# --- PROMPT and RPROMPT ---
-PROMPT='$(exit_code_prompt)%F{green}$(show_venv)%f %F{blue}$(short_pwd)%f %# '
-# PROMPT='%{$fg[cyan]%}[%~% ]%(?.%{$fg[green]%}.%{$fg[red]%})%B$%b '
+[[ -r ~/.bash_aliases ]] && . ~/.bash_aliases
 
-RPROMPT='$(should_show_git_info && echo "%F{yellow}$(git_branch)%f")'
-
-
-## -- end prompt --
-
-if [[ "$OSTYPE" == "darwin"* ]]; then
+if [[ "$OSTYPE" == darwin* ]]; then
   alias tailscale="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 fi
 
-export PATH="$HOME/.yarn/bin:$HOME/.config/yarn/global/node_modules/.bin:$PATH"
-export PATH=/opt/homebrew/bin:/Users/jospicer/.yarn/bin:/Users/jospicer/.config/yarn/global/node_modules/.bin:/Users/jospicer/.yarn/bin:/Users/jospicer/.config/yarn/global/node_modules/.bin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/Applications/iTerm.app/Contents/Resources/utilities
+# -- prompt --
+# Left: [exit code](venv) …/last/two %    Right: git branch
 
-. $HOME/.cargo/env
+setopt prompt_subst
 
-export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
-[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+# No git info in paths containing this (large repos are slow).
+GIT_INFO_EXCLUDE_SUBSTRING="electron"
+
+git_branch() {
+  [[ "$PWD" == *"$GIT_INFO_EXCLUDE_SUBSTRING"* ]] && return
+  local branch
+  branch=$(git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null) || return
+  print -r -- " ${branch//\%/%%}"  # Powerline branch symbol
+}
+
+PROMPT='%(?..%F{red}[%?]%f)%F{green}${VIRTUAL_ENV:+(${VIRTUAL_ENV:t})}%f %F{blue}%(3~|…/%2~|%~)%f %# '
+RPROMPT='%F{yellow}$(git_branch)%f'
